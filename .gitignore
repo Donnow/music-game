@@ -1,0 +1,77 @@
+# =========================
+# OS / Editor
+# =========================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# =========================
+# Env / Secrets
+# =========================
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# =========================
+# Logs / Runtime
+# =========================
+*.log
+*.pid
+*.pid.lock
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# =========================
+# Frontend (React / Node)
+# =========================
+frontend/node_modules/
+frontend/build/
+frontend/dist/
+frontend/coverage/
+frontend/.cache/
+frontend/.parcel-cache/
+frontend/.vite/
+frontend/.turbo/
+frontend/.next/
+frontend/.eslintcache
+frontend/*.tsbuildinfo
+frontend/.npm/
+frontend/.pnpm-store/
+
+# =========================
+# Backend (Go)
+# =========================
+backend/bin/
+backend/tmp/
+backend/coverage.out
+backend/cover.out
+backend/*.test
+
+# Go build artifacts (global)
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# 如不提交 vendor，取消注释：
+# backend/vendor/
+
+# =========================
+# Coverage / Temp
+# =========================
+coverage/
+coverage-*/
+*.lcov
+tmp/
+temp/
+.cache/

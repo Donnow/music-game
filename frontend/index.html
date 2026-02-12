@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <title>PJSK Style Demo Remastered</title>
+    <!-- 引入科幻风格字体 -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@1,900&family=Kanit:ital,wght@1,800&display=swap"
+        rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            /* 1. 背景氛围改造：深蓝紫色渐变 */
+            background: radial-gradient(circle at center bottom, #2b1d3d 0%, #0d0d14 70%, #000000 100%);
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* UI 层级重构 */
+        #ui-layer {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 开始游戏遮罩层 */
+        #start-overlay {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            pointer-events: auto;
+            cursor: pointer;
+            transition: opacity 0.5s;
+        }
+
+        #start-overlay h1 {
+            font-family: 'Kanit', sans-serif;
+            font-size: 48px;
+            color: #fff;
+            text-shadow: 0 0 20px rgba(50, 200, 255, 0.8);
+            margin-bottom: 20px;
+        }
+
+        #start-overlay p {
+            font-family: 'Exo 2', sans-serif;
+            font-size: 18px;
+            color: #88ccff;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+
+        #start-overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 音频控制 */
+        #audio-control {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            pointer-events: auto;
+            z-index: 100;
+        }
+
+        #audio-control button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #fff;
+            padding: 8px 16px;
+            font-family: 'Exo 2', sans-serif;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #audio-control button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(50, 200, 255, 0.8);
+        }
+
+        /* 顶部信息栏 */
+        .top-bar {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            color: #fff;
+            font-family: 'Exo 2', sans-serif;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        /* 核心体验：居中的 Combo 和 判定 */
+        .center-hud {
+            position: absolute;
+            top: 35%;
+            /* PJSK 的 Combo 大约在屏幕中上部 */
+            text-align: center;
+            transform-style: preserve-3d;
+        }
+
+        #combo-num {
+            font-family: 'Kanit', sans-serif;
+            font-size: 80px;
+            color: #fff;
+            line-height: 1;
+            /* 强烈的霓虹发光文字 */
+            text-shadow: 0 0 10px rgba(50, 200, 255, 0.8), 0 0 20px rgba(50, 200, 255, 0.5);
+            transform: scale(1);
+            transition: transform 0.05s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        #combo-label {
+            font-family: 'Exo 2', sans-serif;
+            font-size: 20px;
+            color: #88ccff;
+            letter-spacing: 5px;
+            margin-top: -10px;
+            opacity: 0.0;
+            /* 开始隐藏，有combo才显示 */
+        }
+
+        #judgement {
+            margin-top: 20px;
+            font-family: 'Kanit', sans-serif;
+            font-size: 40px;
+            font-style: italic;
+            background: linear-gradient(to bottom, #fff, #ffeb3b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            opacity: 0;
+            transform: scale(0.8);
+            filter: drop-shadow(0 0 5px rgba(255, 215, 0, 0.5));
+        }
+
+        .key-hint {
+            position: absolute;
+            bottom: 12%;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.3);
+            font-family: monospace;
+            font-size: 12px;
+            letter-spacing: 10px;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.3.2/pixi.min.js"></script>
+</head>
+
+<body>
+
+    <!-- 开始游戏遮罩层 -->
+    <div id="start-overlay">
+        <h1>🎵 MUSIC GAME DEMO</h1>
+        <p>点击任意位置开始游戏</p>
+        <p style="font-size: 14px; margin-top: 30px; color: #666;">使用 D F J K 键操作</p>
+    </div>
+
+    <!-- 音频控制 -->
+    <div id="audio-control">
+        <button id="toggle-music">🔇 音乐: 关</button>
+    </div>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <span>Score: 00586437</span>
+            <span>Life: 1000</span>
+        </div>
+
+        <div class="center-hud">
+            <div id="combo-num">0</div>
+            <div id="combo-label">COMBO</div>
+            <div id="judgement">PERFECT</div>
+        </div>
+
+        <div class="key-hint">D F J K</div>
+    </div>
+
+    <script>
+        // ================= 音频系统 =================
+        const audioSystem = {
+            audio: null,
+            isPlaying: false,
+            isMuted: true,
+            // 使用本地音乐文件
+            musicUrl: './1.mp3', // 本地音乐文件
+
+            init() {
+                this.audio = new Audio(this.musicUrl);
+                this.audio.loop = true;
+                this.audio.volume = 0.5;
+
+                this.audio.addEventListener('canplaythrough', () => {
+                    console.log('音频加载完成');
+                });
+
+                this.audio.addEventListener('error', (e) => {
+                    console.warn('音频加载失败，游戏将在无音乐模式下运行', e);
+                });
+            },
+
+            start() {
+                if (this.audio && !this.isPlaying) {
+                    this.audio.play()
+                        .then(() => {
+                            this.isPlaying = true;
+                            this.updateButton();
+                        })
+                        .catch(err => {
+                            console.warn('自动播放被阻止，请手动开启', err);
+                        });
+                }
+            },
+
+            toggle() {
+                if (!this.audio) return;
+
+                if (this.isMuted) {
+                    // 开启音乐
+                    this.audio.muted = false;
+                    this.isMuted = false;
+                    if (!this.isPlaying) {
+                        this.start();
+                    }
+                } else {
+                    // 静音
+                    this.audio.muted = true;
+                    this.isMuted = true;
+                }
+                this.updateButton();
+            },
+
+            updateButton() {
+                const btn = document.getElementById('toggle-music');
+                if (this.isMuted) {
+                    btn.textContent = '🔇 音乐: 关';
+                } else {
+                    btn.textContent = '🔊 音乐: 开';
+                }
+            },
+
+            getCurrentTime() {
+                return this.audio ? this.audio.currentTime * 1000 : 0;
+            }
+        };
+
+        // ================= 1. 配置参数 (物理修正版) =================
+        const CONFIG = {
+            laneCount: 4,
+            noteSpeed: 2000,
+            judgementLineY: 0.80,
+
+            // 透视参数 (模拟 3D 摄像机)
+            vanishPointY: 0.15,   // 消失点略微下移，更符合PJSK视角
+            nearScale: 1.0,
+            farScale: 0.05,       // 极远点几乎为0
+
+            // 视觉尺寸
+            laneWidthBot: 500,    // 底部加宽
+
+            // 2. 颜色配置 (PJSK 配色)
+            colors: {
+                tap: 0x33CCFF,    // PJSK 蓝
+                hold: 0x44FF44,   // PJSK 绿
+                holdBody: 0x228822,
+                line: 0x88AAFF,   // 轨道线淡蓝
+                judge: 0xFF00AA,  // 判定线洋红 (重点！)
+                trackBg: 0x111122 // 轨道底色
+            }
+        };
+
+        const app = new PIXI.Application({
+            width: window.innerWidth, height: window.innerHeight,
+            backgroundAlpha: 0, // 背景透明，使用 CSS 渐变
+            resolution: window.devicePixelRatio || 1,
+            autoDensity: true, antialias: true
+        });
+        document.body.appendChild(app.view);
+
+        // ================= 层级结构 =================
+        // Track (底板) -> HoldBody (长条) -> TrackLines (分割线) -> Note (音符) -> Effect (光效)
+        // 分层是为了让判定线盖住长条，但音符盖住判定线
+        const stageCenter = new PIXI.Container();
+        stageCenter.x = app.screen.width / 2;
+        app.stage.addChild(stageCenter);
+
+        const layerTrackBg = new PIXI.Container();
+        const layerHoldBody = new PIXI.Container();
+        const layerTrackLines = new PIXI.Container();
+        const layerNotes = new PIXI.Container();
+        const layerEffect = new PIXI.Container();
+
+        stageCenter.addChild(layerTrackBg);
+        stageCenter.addChild(layerHoldBody);
+        stageCenter.addChild(layerTrackLines);
+        stageCenter.addChild(layerNotes);
+        stageCenter.addChild(layerEffect);
+
+        // ================= 核心：Z轴透视投影 (保持之前修正) =================
+        function getProjection(progress, laneIndex) {
+            const nearZ = 1 / CONFIG.nearScale;
+            const farZ = 1 / CONFIG.farScale;
+
+            // 核心：Z轴反比例运动，产生加速感
+            const currentZ = farZ - (farZ - nearZ) * progress;
+            const scale = 1 / currentZ;
+
+            const totalH = app.screen.height;
+            const vanishY = totalH * CONFIG.vanishPointY;
+            const judgeY = totalH * CONFIG.judgementLineY;
+            const distance = judgeY - vanishY;
+
+            const y = vanishY + distance * (scale / CONFIG.nearScale);
+
+            const currentTotalWidth = CONFIG.laneWidthBot * (scale / CONFIG.nearScale);
+            const laneWidth = currentTotalWidth / CONFIG.laneCount;
+            const centerOffset = laneIndex - (CONFIG.laneCount - 1) / 2;
+            const x = centerOffset * laneWidth;
+
+            return { x, y, scale, width: laneWidth };
+        }
+
+        // ================= 3. 高级纹理绘制 (视觉升级关键) =================
+        function createTextures() {
+            const g = new PIXI.Graphics();
+
+            // 通用 Note 绘制函数 (增加高光条，模拟凸起)
+            function drawStyledNote(color) {
+                g.clear();
+                // 底色 (带一点渐变感)
+                g.beginFill(color);
+                g.lineStyle(2, 0xFFFFFF, 0.8); // 白色描边
+                g.drawRoundedRect(0, 0, 100, 35, 6);
+                g.endFill();
+
+                // 高光条 (Glossy Look)
+                g.beginFill(0xFFFFFF, 0.4);
+                g.drawRoundedRect(5, 5, 90, 12, 4); // 上半部分高光
+                g.endFill();
+
+                return app.renderer.generateTexture(g);
+            }
+
+            const tapTex = drawStyledNote(CONFIG.colors.tap);
+            const holdTex = drawStyledNote(CONFIG.colors.hold);
+
+            // 打击特效 - 菱形光爆
+            g.clear();
+            g.beginFill(0xFFFFFF);
+            g.moveTo(0, -40); g.lineTo(30, 0); g.lineTo(0, 40); g.lineTo(-30, 0);
+            g.endFill();
+            // 加一圈光晕
+            g.beginFill(0xFFFFAA, 0.5);
+            g.drawCircle(0, 0, 45);
+            g.endFill();
+            const hitTex = app.renderer.generateTexture(g);
+
+            return { tap: tapTex, hold: holdTex, hit: hitTex };
+        }
+        const textures = createTextures();
+
+        // ================= 4. 轨道绘制 (Cyberpunk 风格) =================
+        function drawTrack() {
+            layerTrackBg.removeChildren();
+            layerTrackLines.removeChildren();
+
+            const gBg = new PIXI.Graphics();
+            const gLine = new PIXI.Graphics();
+            layerTrackBg.addChild(gBg);
+            layerTrackLines.addChild(gLine);
+
+            const pTopLeft = getProjection(0, -0.5);
+            const pTopRight = getProjection(0, 3.5);
+            const pBotLeft = getProjection(1, -0.5);
+            const pBotRight = getProjection(1, 3.5);
+
+            // A. 轨道玻璃底板 (半透明深色)
+            gBg.beginFill(CONFIG.colors.trackBg, 0.7);
+            gBg.moveTo(pTopLeft.x, pTopLeft.y);
+            gBg.lineTo(pTopRight.x, pTopRight.y);
+            gBg.lineTo(pBotRight.x, pBotRight.y);
+            gBg.lineTo(pBotLeft.x, pBotLeft.y);
+            gBg.endFill();
+
+            // B. 判定线 (PJSK 风格：粗、洋红、发光)
+            // 使用多重绘制模拟发光
+            const drawJudgeLine = (width, alpha) => {
+                gLine.lineStyle(width, CONFIG.colors.judge, alpha);
+                gLine.moveTo(pBotLeft.x - 20, pBotLeft.y);
+                gLine.lineTo(pBotRight.x + 20, pBotRight.y);
+            };
+            drawJudgeLine(8, 0.2); // 外发光
+            drawJudgeLine(4, 0.6); // 中层
+            drawJudgeLine(2, 1.0); // 核心
+
+            // C. 纵向轨道线 (淡化处理)
+            gLine.lineStyle(1, CONFIG.colors.line, 0.3); // 非常细，半透明
+            for (let i = 0; i <= CONFIG.laneCount; i++) { // 画5条线包含边缘
+                const pTop = getProjection(0, i - 0.5);
+                const pBot = getProjection(1, i - 0.5);
+                gLine.moveTo(pTop.x, pTop.y);
+                gLine.lineTo(pBot.x, pBot.y);
+            }
+        }
+
+        // ================= 游戏逻辑 (保持之前的稳定版) =================
+        let gameStarted = false;
+        let gameStartTime = 0;
+
+        class Note {
+            constructor(data) {
+                this.data = data;
+                this.active = true;
+                this.isHolding = false;
+
+                this.head = new PIXI.Sprite(data.type === 'hold' ? textures.hold : textures.tap);
+                this.head.anchor.set(0.5);
+                this.head.visible = false;
+                layerNotes.addChild(this.head);
+
+                if (data.type === 'hold') {
+                    this.tail = new PIXI.Sprite(textures.hold);
+                    this.tail.anchor.set(0.5);
+                    this.tail.visible = false;
+                    layerNotes.addChild(this.tail); // 尾巴也在Note层
+
+                    this.body = new PIXI.Graphics();
+                    layerHoldBody.addChild(this.body); // 身体在更下层
+                }
+            }
+
+            update(audioTime) {
+                if (!this.active) return;
+                const timeUntilHead = this.data.time - audioTime;
+                let headProgress = 1 - (timeUntilHead / CONFIG.noteSpeed);
+                let tailProgress = headProgress;
+                if (this.data.type === 'hold') {
+                    tailProgress = 1 - ((this.data.time + this.data.duration) - audioTime) / CONFIG.noteSpeed;
+                }
+
+                if (tailProgress < 0) { // 还没出来
+                    this.head.visible = false;
+                    if (this.body) this.body.clear();
+                    return;
+                }
+                if (!this.isHolding && headProgress > 1.1) { this.miss(); return; }
+                if (this.isHolding && tailProgress >= 1.0) { this.completeHold(); return; }
+
+                // 绘制逻辑
+                const visualHeadP = this.isHolding ? 1.0 : headProgress;
+                // 修复：计算极限 Progress，防止 Z < 0 (跑到摄像机后面去了)
+                // currentZ = farZ - (farZ - nearZ) * p
+                // 0 = farZ - (farZ - nearZ) * p  => p = farZ / (farZ - nearZ)
+                const nearZ = 1 / CONFIG.nearScale;
+                const farZ = 1 / CONFIG.farScale;
+                const limitP = farZ / (farZ - nearZ) - 0.05; // 留一点余量
+
+                const clampP = (p) => Math.max(0, Math.min(limitP, p));
+                const pHead = getProjection(clampP(visualHeadP), this.data.lane);
+
+                this.head.visible = (headProgress >= 0);
+                this.head.x = pHead.x; this.head.y = pHead.y;
+                this.head.scale.set(pHead.scale * 1.5); // 稍微放大
+
+                if (this.data.type === 'hold') {
+                    const pTail = getProjection(clampP(tailProgress), this.data.lane);
+                    this.tail.visible = (tailProgress >= 0);
+                    this.tail.x = pTail.x; this.tail.y = pTail.y;
+                    this.tail.scale.set(pTail.scale * 1.5);
+
+                    this.body.clear();
+                    const distY = Math.abs(pHead.y - pTail.y);
+                    if (distY > 2 && tailProgress > 0) {
+                        // 长条颜色优化：带透明度
+                        this.body.beginFill(CONFIG.colors.holdBody, 0.6);
+                        const hw = pHead.width / 2 * 0.95;
+                        const tw = pTail.width / 2 * 0.95;
+                        this.body.moveTo(pHead.x - hw, pHead.y);
+                        this.body.lineTo(pHead.x + hw, pHead.y);
+                        this.body.lineTo(pTail.x + tw, pTail.y);
+                        this.body.lineTo(pTail.x - tw, pTail.y);
+                        this.body.endFill();
+                    }
+                }
+            }
+
+            tryHit(audioTime) {
+                if (Math.abs(audioTime - this.data.time) < 150) {
+                    if (this.data.type === 'tap') this.hit();
+                    else if (!this.isHolding) this.startHold();
+                    return true;
+                }
+                return false;
+            }
+            hit() { this.active = false; this.head.visible = false; showHit(this.head.x, this.head.y); addCombo('PERFECT'); }
+            startHold() { this.isHolding = true; showHit(this.head.x, this.head.y); }
+            release() { if (this.isHolding) this.miss(); }
+            completeHold() { this.active = false; this.head.visible = false; this.tail.visible = false; this.body.clear(); showHit(this.head.x, this.head.y); addCombo('PERFECT'); }
+            miss() {
+                this.active = false; this.head.visible = false;
+                if (this.body) { this.body.clear(); this.tail.visible = false; }
+                resetCombo();
+            }
+        }
+
+        // ================= UI 交互与特效 =================
+        const notes = [];
+
+        // 生成一些测试音符
+        notes.push(new Note({ time: 1000, lane: 1, type: 'tap' }));
+        notes.push(new Note({ time: 1200, lane: 2, type: 'tap' }));
+        notes.push(new Note({ time: 2000, lane: 0, type: 'hold', duration: 1000 }));
+        notes.push(new Note({ time: 2000, lane: 3, type: 'hold', duration: 1000 }));
+        notes.push(new Note({ time: 3500, lane: 1, type: 'tap' }));
+        notes.push(new Note({ time: 3500, lane: 2, type: 'tap' }));
+        notes.push(new Note({ time: 4000, lane: 1, type: 'hold', duration: 500 }));
+        notes.push(new Note({ time: 4200, lane: 2, type: 'tap' }));
+
+        app.ticker.add(() => {
+            if (!gameStarted) return;
+            // 使用音频时间或系统时间
+            const time = audioSystem.isPlaying ? audioSystem.getCurrentTime() : (performance.now() - gameStartTime);
+            notes.forEach(n => n.update(time));
+        });
+
+        // 交互侦听
+        const keys = { 'KeyD': 0, 'KeyF': 1, 'KeyJ': 2, 'KeyK': 3 };
+        window.addEventListener('keydown', e => {
+            if (keys.hasOwnProperty(e.code) && !e.repeat) {
+                const lane = keys[e.code];
+                const gameTime = audioSystem.isPlaying ? audioSystem.getCurrentTime() : (gameStarted ? performance.now() - gameStartTime : 0);
+                notes.find(n => n.active && n.data.lane === lane && !n.isHolding)?.tryHit(gameTime);
+                lightLane(lane);
+            }
+        });
+        window.addEventListener('keyup', e => {
+            if (keys.hasOwnProperty(e.code)) {
+                const lane = keys[e.code];
+                notes.find(n => n.active && n.data.lane === lane && n.isHolding)?.release();
+            }
+        });
+
+        // 特效系统
+        function showHit(x, y) {
+            const s = new PIXI.Sprite(textures.hit);
+            s.anchor.set(0.5);
+            s.x = x; s.y = y;
+            s.blendMode = PIXI.BLEND_MODES.ADD;
+            s.scale.set(0.5);
+            layerEffect.addChild(s);
+            let life = 1.0;
+            app.ticker.add(function a() {
+                life -= 0.1;
+                s.alpha = life;
+                s.rotation += 0.2;
+                s.scale.set(0.5 + (1 - life));
+                if (life <= 0) { layerEffect.removeChild(s); app.ticker.remove(a); }
+            });
+        }
+
+        // ================= 5. 光束特效 (PJSK Style) =================
+        const gradientTex = createGradientTexture();
+
+        function createGradientTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            const grd = ctx.createLinearGradient(0, 0, 0, 256);
+            grd.addColorStop(0, 'rgba(255, 255, 255, 0)');   // 顶部透明
+            grd.addColorStop(0.2, 'rgba(255, 255, 255, 0.1)'); // 中间过渡
+            grd.addColorStop(1, 'rgba(255, 255, 255, 0.6)'); // 底部亮白
+            ctx.fillStyle = grd;
+            ctx.fillRect(0, 0, 1, 256);
+            return PIXI.Texture.from(canvas);
+        }
+
+        function lightLane(lane) {
+            const g = new PIXI.Graphics();
+
+            // 计算四个顶点：从远处(0)到判定线(1)
+            const pTop = getProjection(0, lane); // 远处
+            const pBot = getProjection(1, lane); // 近处
+
+            // 稍微把顶部延伸一点，让光束看起来是从无限远射过来的
+            // 实际上 0 已经是消失点了，所以够了
+
+            // 使用 Texture Fill
+            const matrix = new PIXI.Matrix();
+            // 矩阵变换：将 256px 高的纹理映射到 轨道长度
+            // 简单处理：垂直拉伸
+            const trackHeight = pBot.y - pTop.y;
+            matrix.scale(1, trackHeight / 256);
+            matrix.translate(0, pTop.y);
+
+            g.beginTextureFill({ texture: gradientTex, matrix: matrix, alpha: 1 });
+            g.moveTo(pTop.x - pTop.width / 2, pTop.y);
+            g.lineTo(pTop.x + pTop.width / 2, pTop.y);
+            g.lineTo(pBot.x + pBot.width / 2, pBot.y);
+            g.lineTo(pBot.x - pBot.width / 2, pBot.y);
+            g.endFill();
+
+            g.blendMode = PIXI.BLEND_MODES.ADD;
+            layerTrackBg.addChild(g);
+
+            // 动画：淡出
+            let alpha = 1.0;
+            app.ticker.add(function anim() {
+                alpha -= 0.08; // 稍微长一点的消散时间
+                g.alpha = alpha;
+                if (alpha <= 0) {
+                    layerTrackBg.removeChild(g);
+                    app.ticker.remove(anim);
+                }
+            });
+        }
+
+        // UI 动画控制
+        let combo = 0;
+        const elCombo = document.getElementById('combo-num');
+        const elLabel = document.getElementById('combo-label');
+        const elJudge = document.getElementById('judgement');
+
+        function addCombo(judgeText) {
+            combo++;
+            elCombo.innerText = combo;
+            elLabel.style.opacity = 1;
+
+            // CSS 动画重置技巧
+            elCombo.style.transform = 'scale(1.4)';
+            elCombo.style.textShadow = '0 0 30px rgba(50,200,255,1)';
+
+            elJudge.innerText = judgeText;
+            elJudge.style.opacity = 1;
+            elJudge.style.transform = 'scale(1.2)';
+
+            setTimeout(() => {
+                elCombo.style.transform = 'scale(1)';
+                elCombo.style.textShadow = '0 0 10px rgba(50,200,255,0.5)';
+                elJudge.style.transform = 'scale(1)';
+            }, 50);
+
+            // 自动淡出判定文字
+            clearTimeout(elJudge.timer);
+            elJudge.timer = setTimeout(() => {
+                elJudge.style.opacity = 0;
+            }, 500);
+        }
+
+        function resetCombo() {
+            combo = 0;
+            elCombo.innerText = ''; // PJSK 断连时通常数字消失或变灰
+            elLabel.style.opacity = 0;
+            elJudge.innerText = 'MISS';
+            elJudge.style.color = '#888';
+            elJudge.style.opacity = 1;
+            setTimeout(() => elJudge.style.opacity = 0, 500);
+        }
+
+        // 初始化
+        window.onresize = () => {
+            app.renderer.resize(window.innerWidth, window.innerHeight);
+            stageCenter.x = window.innerWidth / 2;
+            drawTrack();
+        };
+        drawTrack();
+
+        // ================= 游戏启动与音频控制 =================
+        audioSystem.init();
+
+        // 开始游戏遮罩层点击事件
+        const startOverlay = document.getElementById('start-overlay');
+        startOverlay.addEventListener('click', () => {
+            startOverlay.classList.add('hidden');
+            gameStarted = true;
+            gameStartTime = performance.now();
+
+            // 尝试播放音乐
+            audioSystem.start();
+
+            // 1.5秒后自动移除遮罩层
+            setTimeout(() => {
+                startOverlay.style.display = 'none';
+            }, 500);
+        });
+
+        // 音乐开关按钮
+        const toggleMusicBtn = document.getElementById('toggle-music');
+        toggleMusicBtn.addEventListener('click', (e) => {
+            e.stopPropagation(); // 防止触发开始游戏
+            audioSystem.toggle();
+        });
+
+    </script>
+</body>
+
+</html>
