@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@pixi/devtools':
+        specifier: ^2.0.1
+        version: 2.0.1(pixi.js@7.4.3)
       pixi.js:
         specifier: ^7.4.3
         version: 7.4.3
@@ -410,6 +413,11 @@ packages:
 
   '@pixi/core@7.4.3':
     resolution: {integrity: sha512-5YDs11faWgVVTL8VZtLU05/Fl47vaP5Tnsbf+y/WRR0VSW3KhRRGTBU1J3Gdc2xEWbJhUK07KGP7eSZpvtPVgA==}
+
+  '@pixi/devtools@2.0.1':
+    resolution: {integrity: sha512-TFCqNkJoLNYHDELgQ3bKWvA33twWpoUhQB8Y+hneBdDBunRsqZ5ZzwH7+6E5eVaVn7eeLAXHs9QGRGsxM0fRlw==}
+    peerDependencies:
+      pixi.js: ^7 || ^8
 
   '@pixi/display@7.4.3':
     resolution: {integrity: sha512-b5m2dAaoNAVdxz1oDaxl3XZ059NEOcNtGkxTOZ4EYCw/jcp9sZXkgSROHRzsGn4k+NugH7+9MP4Id2Z0kkdUhw==}
@@ -1897,6 +1905,10 @@ snapshots:
       '@pixi/settings': 7.4.3
       '@pixi/ticker': 7.4.3
       '@pixi/utils': 7.4.3
+
+  '@pixi/devtools@2.0.1(pixi.js@7.4.3)':
+    dependencies:
+      pixi.js: 7.4.3
 
   '@pixi/display@7.4.3(@pixi/core@7.4.3)':
     dependencies:
