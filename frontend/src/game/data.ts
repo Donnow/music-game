@@ -1,4 +1,4 @@
-import type { ChartData, GameConfig } from './types';
+import type { ChartData, GameConfig } from '../types/game';
 
 export const GAME_CONFIG: GameConfig = {
     laneCount: 4,
@@ -49,3 +49,5 @@ export const DEMO_CHART: ChartData = {
         { id: 'n-008', timeMs: 4200, lane: 2, type: 'tap' },
     ],
 };
+
+export const CHART_LIBRARY: ChartData[] = [DEMO_CHART];

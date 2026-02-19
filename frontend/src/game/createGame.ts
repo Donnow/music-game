@@ -10,7 +10,7 @@ import type {
     GameRuntime,
     GameState,
     Projection,
-} from './types';
+} from '../types/game';
 
 const JUDGE_CLEAR_DELAY_MS = 500;
 const COMBO_BOUNCE_DELAY_MS = 50;

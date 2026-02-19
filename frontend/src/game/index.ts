@@ -1,5 +1,5 @@
 export { createGame } from './createGame';
-export { DEMO_CHART, GAME_CONFIG, KEY_BINDING } from './data';
+export { CHART_LIBRARY, DEMO_CHART, GAME_CONFIG, KEY_BINDING } from './data';
 export type {
     BaseNote,
     ChartData,
@@ -18,4 +18,4 @@ export type {
     NoteType,
     Projection,
     TapNote,
-} from './types';
+} from '../types/game';
