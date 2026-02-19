@@ -1,31 +1,26 @@
 import * as PIXI from 'pixi.js';
 import { DEMO_CHART, GAME_CONFIG, KEY_BINDING } from './data';
-import type { ChartNote, GameConfig, Projection } from './types';
+import type {
+    ChartData,
+    ChartNote,
+    CreateGameOptions,
+    GameConfig,
+    GameEvent,
+    GameResult,
+    GameRuntime,
+    GameState,
+    Projection,
+} from './types';
 
 const JUDGE_CLEAR_DELAY_MS = 500;
 const COMBO_BOUNCE_DELAY_MS = 50;
-
-interface AudioSystem {
-    init: () => void;
-    start: () => Promise<boolean>;
-    toggleMute: () => void;
-    getCurrentTimeMs: () => number;
-    isPlaying: () => boolean;
-    isMuted: () => boolean;
-    destroy: () => void;
-}
-
-interface GameTextures {
-    tap: PIXI.Texture;
-    hold: PIXI.Texture;
-    hit: PIXI.Texture;
-    laneFlashGradient: PIXI.Texture;
-}
+const SCORE_PERFECT = 1000;
 
 type NoteEventType = 'none' | 'tap_hit' | 'hold_start' | 'hold_complete' | 'miss';
 
 interface NoteEvent {
     type: NoteEventType;
+    noteId?: string;
     x?: number;
     y?: number;
 }
@@ -43,149 +38,28 @@ interface NoteContext {
     getProjection: (progress: number, laneIndex: number) => Projection;
 }
 
-function withOffset(note: ChartNote, offsetMs: number): ChartNote {
-    return { ...note, timeMs: note.timeMs + offsetMs };
+interface AudioSystem {
+    start: () => Promise<boolean>;
+    pause: () => void;
+    resume: () => Promise<boolean>;
+    toggleMute: () => void;
+    isMuted: () => boolean;
+    isPlaying: () => boolean;
+    setSource: (url: string, muted: boolean) => void;
+    getCurrentTimeMs: () => number;
+    destroy: () => void;
 }
 
-function createAudioSystem(musicUrl: string, initialMuted = true): AudioSystem {
-    let audio: HTMLAudioElement | null = null;
-    let playing = false;
-    let muted = initialMuted;
-
-    const init = (): void => {
-        audio = new Audio(musicUrl);
-        audio.loop = true;
-        audio.volume = 0.5;
-        audio.muted = muted;
-        audio.addEventListener('ended', () => {
-            playing = false;
-        });
-    };
-
-    const start = async (): Promise<boolean> => {
-        if (!audio || playing) {
-            return false;
-        }
-        try {
-            await audio.play();
-            playing = true;
-            return true;
-        } catch {
-            return false;
-        }
-    };
-
-    const toggleMute = (): void => {
-        muted = !muted;
-        if (audio) {
-            audio.muted = muted;
-        }
-    };
-
-    const getCurrentTimeMs = (): number => (audio ? audio.currentTime * 1000 : 0);
-
-    const isPlaying = (): boolean => playing;
-    const isMuted = (): boolean => muted;
-
-    const destroy = (): void => {
-        if (!audio) {
-            return;
-        }
-        audio.pause();
-        audio.src = '';
-        audio.load();
-        audio = null;
-        playing = false;
-    };
-
-    return { init, start, toggleMute, getCurrentTimeMs, isPlaying, isMuted, destroy };
-}
-
-function createProjectionHelper(config: GameConfig, getViewportHeight: () => number) {
-    const nearZ = 1 / config.nearScale;
-    const farZ = 1 / config.farScale;
-    const maxProgress = farZ / (farZ - nearZ) - 0.05;
-
-    const clampProgress = (progress: number): number => Math.max(0, Math.min(maxProgress, progress));
-
-    const getProjection = (progress: number, laneIndex: number): Projection => {
-        const clamped = clampProgress(progress);
-        const currentZ = farZ - (farZ - nearZ) * clamped;
-        const scale = 1 / currentZ;
-
-        const totalHeight = getViewportHeight();
-        const vanishY = totalHeight * config.vanishPointY;
-        const judgeY = totalHeight * config.judgementLineY;
-        const distance = judgeY - vanishY;
-
-        const y = vanishY + distance * (scale / config.nearScale);
-
-        const currentTotalWidth = config.laneWidthBottom * (scale / config.nearScale);
-        const laneWidth = currentTotalWidth / config.laneCount;
-        const centerOffset = laneIndex - (config.laneCount - 1) / 2;
-        const x = centerOffset * laneWidth;
-
-        return { x, y, scale, width: laneWidth };
-    };
-
-    return { getProjection };
-}
-
-function createGameTextures(app: PIXI.Application, config: GameConfig): GameTextures {
-    const graphics = new PIXI.Graphics();
-
-    const drawStyledNote = (color: number): PIXI.Texture => {
-        graphics.clear();
-        graphics.beginFill(color);
-        graphics.lineStyle(2, 0xffffff, 0.8);
-        graphics.drawRoundedRect(0, 0, 100, 35, 6);
-        graphics.endFill();
-
-        graphics.beginFill(0xffffff, 0.4);
-        graphics.drawRoundedRect(5, 5, 90, 12, 4);
-        graphics.endFill();
-
-        return app.renderer.generateTexture(graphics);
-    };
-
-    const tap = drawStyledNote(config.colors.tap);
-    const hold = drawStyledNote(config.colors.hold);
-
-    graphics.clear();
-    graphics.beginFill(0xffffff);
-    graphics.moveTo(0, -40);
-    graphics.lineTo(30, 0);
-    graphics.lineTo(0, 40);
-    graphics.lineTo(-30, 0);
-    graphics.endFill();
-
-    graphics.beginFill(0xffffaa, 0.5);
-    graphics.drawCircle(0, 0, 45);
-    graphics.endFill();
-    const hit = app.renderer.generateTexture(graphics);
-
-    const gradientCanvas = document.createElement('canvas');
-    gradientCanvas.width = 1;
-    gradientCanvas.height = 256;
-    const ctx = gradientCanvas.getContext('2d');
-    if (!ctx) {
-        throw new Error('2D canvas context is not available.');
-    }
-    const gradient = ctx.createLinearGradient(0, 0, 0, gradientCanvas.height);
-    gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    gradient.addColorStop(0.2, 'rgba(255, 255, 255, 0.1)');
-    gradient.addColorStop(1, 'rgba(255, 255, 255, 0.6)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, gradientCanvas.width, gradientCanvas.height);
-
-    const laneFlashGradient = PIXI.Texture.from(gradientCanvas);
-    graphics.destroy();
-
-    return { tap, hold, hit, laneFlashGradient };
+interface GameTextures {
+    tap: PIXI.Texture;
+    hold: PIXI.Texture;
+    hit: PIXI.Texture;
+    laneFlashGradient: PIXI.Texture;
 }
 
 class GameNote {
-    private readonly data: ChartNote;
+    readonly data: ChartNote;
+
     private readonly config: GameConfig;
     private readonly head: PIXI.Sprite;
     private readonly tail?: PIXI.Sprite;
@@ -226,6 +100,10 @@ class GameNote {
         return this.active && this.holding && this.data.lane === lane;
     }
 
+    isActive(): boolean {
+        return this.active;
+    }
+
     update(currentTimeMs: number): NoteEvent {
         if (!this.active) {
             return { type: 'none' };
@@ -234,7 +112,6 @@ class GameNote {
         const timeUntilHead = this.data.timeMs - currentTimeMs;
         const headProgress = 1 - timeUntilHead / this.config.noteSpeedMs;
         let tailProgress = headProgress;
-
         if (this.data.type === 'hold') {
             tailProgress = 1 - (this.data.timeMs + this.data.durationMs - currentTimeMs) / this.config.noteSpeedMs;
         }
@@ -303,12 +180,12 @@ class GameNote {
         if (this.data.type === 'tap') {
             this.active = false;
             this.head.visible = false;
-            return { type: 'tap_hit', x: this.lastHeadX, y: this.lastHeadY };
+            return { type: 'tap_hit', noteId: this.data.id, x: this.lastHeadX, y: this.lastHeadY };
         }
 
         if (!this.holding) {
             this.holding = true;
-            return { type: 'hold_start', x: this.lastHeadX, y: this.lastHeadY };
+            return { type: 'hold_start', noteId: this.data.id, x: this.lastHeadX, y: this.lastHeadY };
         }
 
         return { type: 'none' };
@@ -335,7 +212,7 @@ class GameNote {
             this.tail.visible = false;
         }
         this.body?.clear();
-        return { type: 'hold_complete', x: this.lastHeadX, y: this.lastHeadY };
+        return { type: 'hold_complete', noteId: this.data.id, x: this.lastHeadX, y: this.lastHeadY };
     }
 
     private applyMiss(): NoteEvent {
@@ -346,11 +223,153 @@ class GameNote {
             this.tail.visible = false;
         }
         this.body?.clear();
-        return { type: 'miss' };
+        return { type: 'miss', noteId: this.data.id };
     }
 }
 
-export function createGame(container: HTMLDivElement): PIXI.Application {
+function mergeConfig(base: GameConfig, patch?: Partial<GameConfig>): GameConfig {
+    if (!patch) {
+        return {
+            ...base,
+            colors: { ...base.colors },
+        };
+    }
+
+    return {
+        ...base,
+        ...patch,
+        colors: {
+            ...base.colors,
+            ...(patch.colors ?? {}),
+        },
+    };
+}
+
+function withOffset(note: ChartNote, offsetMs: number): ChartNote {
+    return { ...note, timeMs: note.timeMs + offsetMs };
+}
+
+function createAudioSystem(musicUrl: string, initialMuted: boolean): AudioSystem {
+    let audio = new Audio(musicUrl);
+    let playing = false;
+    let muted = initialMuted;
+
+    const setup = (): void => {
+        audio.loop = true;
+        audio.volume = 0.5;
+        audio.muted = muted;
+        audio.onended = () => {
+            playing = false;
+        };
+    };
+
+    setup();
+
+    const start = async (): Promise<boolean> => {
+        if (playing) {
+            return false;
+        }
+
+        try {
+            await audio.play();
+            playing = true;
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    const pause = (): void => {
+        audio.pause();
+        playing = false;
+    };
+
+    const resume = async (): Promise<boolean> => start();
+
+    const toggleMute = (): void => {
+        muted = !muted;
+        audio.muted = muted;
+    };
+
+    const setSource = (url: string, nextMuted: boolean): void => {
+        audio.pause();
+        audio.src = '';
+        audio.load();
+
+        audio = new Audio(url);
+        muted = nextMuted;
+        playing = false;
+        setup();
+    };
+
+    const getCurrentTimeMs = (): number => audio.currentTime * 1000;
+    const isPlaying = (): boolean => playing;
+    const isMuted = (): boolean => muted;
+
+    const destroy = (): void => {
+        audio.pause();
+        audio.src = '';
+        audio.load();
+        playing = false;
+    };
+
+    return { start, pause, resume, toggleMute, isMuted, isPlaying, setSource, getCurrentTimeMs, destroy };
+}
+
+function createGameTextures(app: PIXI.Application, config: GameConfig): GameTextures {
+    const graphics = new PIXI.Graphics();
+
+    const drawStyledNote = (color: number): PIXI.Texture => {
+        graphics.clear();
+        graphics.beginFill(color);
+        graphics.lineStyle(2, 0xffffff, 0.8);
+        graphics.drawRoundedRect(0, 0, 100, 35, 6);
+        graphics.endFill();
+
+        graphics.beginFill(0xffffff, 0.4);
+        graphics.drawRoundedRect(5, 5, 90, 12, 4);
+        graphics.endFill();
+
+        return app.renderer.generateTexture(graphics);
+    };
+
+    const tap = drawStyledNote(config.colors.tap);
+    const hold = drawStyledNote(config.colors.hold);
+
+    graphics.clear();
+    graphics.beginFill(0xffffff);
+    graphics.moveTo(0, -40);
+    graphics.lineTo(30, 0);
+    graphics.lineTo(0, 40);
+    graphics.lineTo(-30, 0);
+    graphics.endFill();
+
+    graphics.beginFill(0xffffaa, 0.5);
+    graphics.drawCircle(0, 0, 45);
+    graphics.endFill();
+    const hit = app.renderer.generateTexture(graphics);
+
+    const gradientCanvas = document.createElement('canvas');
+    gradientCanvas.width = 1;
+    gradientCanvas.height = 256;
+    const ctx = gradientCanvas.getContext('2d');
+    if (!ctx) {
+        throw new Error('2D canvas context is not available.');
+    }
+    const gradient = ctx.createLinearGradient(0, 0, 0, gradientCanvas.height);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    gradient.addColorStop(0.2, 'rgba(255, 255, 255, 0.1)');
+    gradient.addColorStop(1, 'rgba(255, 255, 255, 0.6)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, gradientCanvas.width, gradientCanvas.height);
+
+    const laneFlashGradient = PIXI.Texture.from(gradientCanvas);
+    graphics.destroy();
+
+    return { tap, hold, hit, laneFlashGradient };
+}
+
+export function createGame(container: HTMLDivElement, options: CreateGameOptions = {}): GameRuntime {
     container.style.position = 'relative';
     container.style.width = '100%';
     container.style.height = '100%';
@@ -386,24 +405,46 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
     stageCenter.addChild(layerNotes);
     stageCenter.addChild(layerEffect);
 
-    const projection = createProjectionHelper(GAME_CONFIG, () => app.screen.height);
-    const textures = createGameTextures(app, GAME_CONFIG);
-
     const trackBgGraphics = new PIXI.Graphics();
     const trackLineGraphics = new PIXI.Graphics();
     layerTrackBg.addChild(trackBgGraphics);
     layerTrackLines.addChild(trackLineGraphics);
 
-    const metaLabel = new PIXI.Text(
-        `${DEMO_CHART.meta.title}  LV.${DEMO_CHART.meta.level}  ${DEMO_CHART.meta.difficulty}`,
-        {
-            fill: 0xffffff,
-            fontFamily: 'Arial',
-            fontSize: 16,
-            fontWeight: 'bold',
-        },
-    );
-    const artistLabel = new PIXI.Text(`${DEMO_CHART.meta.artist} / BPM ${DEMO_CHART.meta.bpm}`, {
+    const currentConfig = mergeConfig(GAME_CONFIG, options.config);
+    let currentChart: ChartData = options.chart ?? DEMO_CHART;
+
+    const getProjection = (progress: number, laneIndex: number): Projection => {
+        const nearZ = 1 / currentConfig.nearScale;
+        const farZ = 1 / currentConfig.farScale;
+        const maxProgress = farZ / (farZ - nearZ) - 0.05;
+        const clamped = Math.max(0, Math.min(maxProgress, progress));
+        const currentZ = farZ - (farZ - nearZ) * clamped;
+        const scale = 1 / currentZ;
+
+        const totalHeight = app.screen.height;
+        const vanishY = totalHeight * currentConfig.vanishPointY;
+        const judgeY = totalHeight * currentConfig.judgementLineY;
+        const distance = judgeY - vanishY;
+
+        const y = vanishY + distance * (scale / currentConfig.nearScale);
+
+        const currentTotalWidth = currentConfig.laneWidthBottom * (scale / currentConfig.nearScale);
+        const laneWidth = currentTotalWidth / currentConfig.laneCount;
+        const centerOffset = laneIndex - (currentConfig.laneCount - 1) / 2;
+        const x = centerOffset * laneWidth;
+
+        return { x, y, scale, width: laneWidth };
+    };
+
+    const textures = createGameTextures(app, currentConfig);
+
+    const metaLabel = new PIXI.Text('', {
+        fill: 0xffffff,
+        fontFamily: 'Arial',
+        fontSize: 16,
+        fontWeight: 'bold',
+    });
+    const artistLabel = new PIXI.Text('', {
         fill: 0x88ccff,
         fontFamily: 'Arial',
         fontSize: 13,
@@ -488,28 +529,106 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
     layerUi.addChild(musicButton);
     layerUi.addChild(startOverlay);
 
-    const audio = createAudioSystem(DEMO_CHART.meta.audioUrl, true);
-    audio.init();
+    const audio = createAudioSystem(options.audioUrl ?? currentChart.meta.audioUrl, true);
 
-    let gameStarted = false;
-    let gameStartTimeMs = 0;
+    let notes: GameNote[] = [];
     let combo = 0;
+    let maxCombo = 0;
+    let score = 0;
+    let perfectCount = 0;
+    let missCount = 0;
     let judgeTimer = 0;
     let comboBounceTimer = 0;
+    let gameStartTimeMs = 0;
+    let pausedAtMs = 0;
+    let gameStarted = false;
+    let gamePaused = false;
+    let gameEnded = false;
+    let cleaned = false;
 
-    const chartNotes = DEMO_CHART.notes.map((note) => withOffset(note, DEMO_CHART.meta.offsetMs));
-    const notes = chartNotes.map(
-        (note) =>
-            new GameNote(note, {
-                config: GAME_CONFIG,
-                textures,
-                layers: {
-                    noteLayer: layerNotes,
-                    holdBodyLayer: layerHoldBody,
-                },
-                getProjection: projection.getProjection,
-            }),
-    );
+    const emitEvent = (event: GameEvent): void => {
+        options.onEvent?.(event);
+    };
+
+    const updateMusicButtonLabel = (): void => {
+        musicButton.text = audio.isMuted() ? 'Music: OFF' : 'Music: ON';
+    };
+
+    const updateMetaLabel = (): void => {
+        metaLabel.text = `${currentChart.meta.title}  LV.${currentChart.meta.level}  ${currentChart.meta.difficulty}`;
+        artistLabel.text = `${currentChart.meta.artist} / BPM ${currentChart.meta.bpm}`;
+    };
+
+    const resetCounters = (): void => {
+        combo = 0;
+        maxCombo = 0;
+        score = 0;
+        perfectCount = 0;
+        missCount = 0;
+        comboNum.text = '0';
+        comboLabel.alpha = 0;
+        judgeLabel.alpha = 0;
+        gameEnded = false;
+    };
+
+    const clearNotes = (): void => {
+        for (const note of notes) {
+            note.destroy();
+        }
+        notes = [];
+    };
+
+    const rebuildNotes = (): void => {
+        clearNotes();
+        const chartNotes = currentChart.notes.map((note) => withOffset(note, currentChart.meta.offsetMs));
+        notes = chartNotes.map(
+            (note) =>
+                new GameNote(note, {
+                    config: currentConfig,
+                    textures,
+                    layers: {
+                        noteLayer: layerNotes,
+                        holdBodyLayer: layerHoldBody,
+                    },
+                    getProjection,
+                }),
+        );
+    };
+
+    const drawTrack = (): void => {
+        trackBgGraphics.clear();
+        trackLineGraphics.clear();
+
+        const pTopLeft = getProjection(0, -0.5);
+        const pTopRight = getProjection(0, currentConfig.laneCount - 0.5);
+        const pBottomLeft = getProjection(1, -0.5);
+        const pBottomRight = getProjection(1, currentConfig.laneCount - 0.5);
+
+        trackBgGraphics.beginFill(currentConfig.colors.trackBg, 0.7);
+        trackBgGraphics.moveTo(pTopLeft.x, pTopLeft.y);
+        trackBgGraphics.lineTo(pTopRight.x, pTopRight.y);
+        trackBgGraphics.lineTo(pBottomRight.x, pBottomRight.y);
+        trackBgGraphics.lineTo(pBottomLeft.x, pBottomLeft.y);
+        trackBgGraphics.endFill();
+
+        const drawJudgeLine = (lineWidth: number, alpha: number): void => {
+            trackLineGraphics.lineStyle(lineWidth, currentConfig.colors.judge, alpha);
+            trackLineGraphics.moveTo(pBottomLeft.x - 20, pBottomLeft.y);
+            trackLineGraphics.lineTo(pBottomRight.x + 20, pBottomRight.y);
+        };
+
+        drawJudgeLine(8, 0.2);
+        drawJudgeLine(4, 0.6);
+        drawJudgeLine(2, 1);
+
+        trackLineGraphics.lineStyle(1, currentConfig.colors.line, 0.3);
+        for (let i = 0; i <= currentConfig.laneCount; i += 1) {
+            const pTop = getProjection(0, i - 0.5);
+            const pBottom = getProjection(1, i - 0.5);
+            trackLineGraphics.moveTo(pTop.x, pTop.y);
+            trackLineGraphics.lineTo(pBottom.x, pBottom.y);
+        }
+    };
 
     const updateLayout = (): void => {
         const width = app.screen.width;
@@ -549,41 +668,6 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         drawTrack();
     };
 
-    const drawTrack = (): void => {
-        trackBgGraphics.clear();
-        trackLineGraphics.clear();
-
-        const pTopLeft = projection.getProjection(0, -0.5);
-        const pTopRight = projection.getProjection(0, GAME_CONFIG.laneCount - 0.5);
-        const pBottomLeft = projection.getProjection(1, -0.5);
-        const pBottomRight = projection.getProjection(1, GAME_CONFIG.laneCount - 0.5);
-
-        trackBgGraphics.beginFill(GAME_CONFIG.colors.trackBg, 0.7);
-        trackBgGraphics.moveTo(pTopLeft.x, pTopLeft.y);
-        trackBgGraphics.lineTo(pTopRight.x, pTopRight.y);
-        trackBgGraphics.lineTo(pBottomRight.x, pBottomRight.y);
-        trackBgGraphics.lineTo(pBottomLeft.x, pBottomLeft.y);
-        trackBgGraphics.endFill();
-
-        const drawJudgeLine = (lineWidth: number, alpha: number): void => {
-            trackLineGraphics.lineStyle(lineWidth, GAME_CONFIG.colors.judge, alpha);
-            trackLineGraphics.moveTo(pBottomLeft.x - 20, pBottomLeft.y);
-            trackLineGraphics.lineTo(pBottomRight.x + 20, pBottomRight.y);
-        };
-
-        drawJudgeLine(8, 0.2);
-        drawJudgeLine(4, 0.6);
-        drawJudgeLine(2, 1);
-
-        trackLineGraphics.lineStyle(1, GAME_CONFIG.colors.line, 0.3);
-        for (let i = 0; i <= GAME_CONFIG.laneCount; i += 1) {
-            const pTop = projection.getProjection(0, i - 0.5);
-            const pBottom = projection.getProjection(1, i - 0.5);
-            trackLineGraphics.moveTo(pTop.x, pTop.y);
-            trackLineGraphics.lineTo(pBottom.x, pBottom.y);
-        }
-    };
-
     const showHitEffect = (x: number, y: number): void => {
         const sprite = new PIXI.Sprite(textures.hit);
         sprite.anchor.set(0.5);
@@ -611,8 +695,8 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
 
     const flashLane = (lane: number): void => {
         const laneFlash = new PIXI.Graphics();
-        const top = projection.getProjection(0, lane);
-        const bottom = projection.getProjection(1, lane);
+        const top = getProjection(0, lane);
+        const bottom = getProjection(1, lane);
         const trackHeight = bottom.y - top.y;
 
         const matrix = new PIXI.Matrix();
@@ -642,13 +726,17 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         app.ticker.add(animate);
     };
 
-    const applyCombo = (judgeText: string): void => {
+    const applyPerfect = (noteId?: string): void => {
         combo += 1;
+        maxCombo = Math.max(maxCombo, combo);
+        perfectCount += 1;
+        score += SCORE_PERFECT;
+
         comboNum.text = String(combo);
         comboLabel.alpha = 1;
-
         comboNum.scale.set(1.4);
-        judgeLabel.text = judgeText;
+
+        judgeLabel.text = 'PERFECT';
         judgeLabel.style.fill = 0xffeb3b;
         judgeLabel.alpha = 1;
         judgeLabel.scale.set(1.2);
@@ -667,12 +755,17 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         judgeTimer = window.setTimeout(() => {
             judgeLabel.alpha = 0;
         }, JUDGE_CLEAR_DELAY_MS);
+
+        emitEvent({ type: 'hit', atMs: getGameTimeMs(), combo, judge: 'perfect', noteId });
+        emitEvent({ type: 'combo_changed', atMs: getGameTimeMs(), combo });
     };
 
-    const resetCombo = (): void => {
+    const applyMiss = (noteId?: string): void => {
         combo = 0;
+        missCount += 1;
         comboNum.text = '0';
         comboLabel.alpha = 0;
+
         judgeLabel.text = 'MISS';
         judgeLabel.style.fill = 0x888888;
         judgeLabel.alpha = 1;
@@ -683,10 +776,9 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         judgeTimer = window.setTimeout(() => {
             judgeLabel.alpha = 0;
         }, JUDGE_CLEAR_DELAY_MS);
-    };
 
-    const updateMusicButtonLabel = (): void => {
-        musicButton.text = audio.isMuted() ? 'Music: OFF' : 'Music: ON';
+        emitEvent({ type: 'miss', atMs: getGameTimeMs(), combo, judge: 'miss', noteId });
+        emitEvent({ type: 'combo_changed', atMs: getGameTimeMs(), combo });
     };
 
     const handleNoteEvent = (event: NoteEvent): void => {
@@ -694,18 +786,16 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
             return;
         }
 
-        if (event.type === 'tap_hit' || event.type === 'hold_start' || event.type === 'hold_complete') {
-            if (event.x !== undefined && event.y !== undefined) {
-                showHitEffect(event.x, event.y);
-            }
+        if ((event.type === 'tap_hit' || event.type === 'hold_start' || event.type === 'hold_complete') && event.x !== undefined && event.y !== undefined) {
+            showHitEffect(event.x, event.y);
         }
 
         if (event.type === 'tap_hit' || event.type === 'hold_complete') {
-            applyCombo('PERFECT');
+            applyPerfect(event.noteId);
         }
 
         if (event.type === 'miss') {
-            resetCombo();
+            applyMiss(event.noteId);
         }
     };
 
@@ -716,29 +806,56 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         return performance.now() - gameStartTimeMs;
     };
 
-    const startGame = async (): Promise<void> => {
-        if (gameStarted) {
+    const finishGameIfNeeded = (): void => {
+        if (gameEnded) {
             return;
         }
 
-        gameStarted = true;
-        gameStartTimeMs = performance.now();
-        startOverlay.visible = false;
-        await audio.start();
+        const activeCount = notes.filter((note) => note.isActive()).length;
+        if (activeCount > 0) {
+            return;
+        }
+
+        gameEnded = true;
+        const totalNotes = currentChart.notes.length;
+        const accuracy = totalNotes === 0 ? 0 : perfectCount / totalNotes;
+        const result: GameResult = {
+            chartId: currentChart.meta.id,
+            score,
+            maxCombo,
+            totalNotes,
+            perfectCount,
+            missCount,
+            accuracy,
+            endedAtMs: getGameTimeMs(),
+        };
+
+        emitEvent({ type: 'ended', atMs: result.endedAtMs, combo });
+        options.onResult?.(result);
+    };
+
+    const onTick = (): void => {
+        if (!gameStarted || gamePaused || gameEnded) {
+            return;
+        }
+
+        const currentTimeMs = getGameTimeMs();
+        for (const note of notes) {
+            handleNoteEvent(note.update(currentTimeMs));
+        }
+
+        finishGameIfNeeded();
     };
 
     const onKeyDown = (event: KeyboardEvent): void => {
         if (event.code === 'KeyM') {
             audio.toggleMute();
             updateMusicButtonLabel();
-            if (!audio.isMuted() && gameStarted && !audio.isPlaying()) {
-                void audio.start();
-            }
             return;
         }
 
         const lane = KEY_BINDING[event.code];
-        if (lane === undefined || event.repeat || !gameStarted) {
+        if (lane === undefined || event.repeat || !gameStarted || gamePaused || gameEnded) {
             return;
         }
 
@@ -752,7 +869,7 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
 
     const onKeyUp = (event: KeyboardEvent): void => {
         const lane = KEY_BINDING[event.code];
-        if (lane === undefined || !gameStarted) {
+        if (lane === undefined || !gameStarted || gamePaused || gameEnded) {
             return;
         }
 
@@ -762,47 +879,87 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         }
     };
 
-    const onTick = (): void => {
-        if (!gameStarted) {
-            return;
-        }
-
-        const currentTimeMs = getGameTimeMs();
-        for (const note of notes) {
-            handleNoteEvent(note.update(currentTimeMs));
-        }
-    };
-
     const onResize = (): void => {
         updateLayout();
     };
 
+    const start = async (): Promise<void> => {
+        if (gameStarted && !gamePaused) {
+            return;
+        }
+
+        if (!gameStarted) {
+            gameStartTimeMs = performance.now();
+            gameStarted = true;
+            startOverlay.visible = false;
+            await audio.start();
+            emitEvent({ type: 'started', atMs: 0, combo });
+            return;
+        }
+
+        gamePaused = false;
+        gameStartTimeMs += performance.now() - pausedAtMs;
+        await audio.resume();
+        emitEvent({ type: 'resumed', atMs: getGameTimeMs(), combo });
+    };
+
+    const pause = (): void => {
+        if (!gameStarted || gamePaused || gameEnded) {
+            return;
+        }
+        gamePaused = true;
+        pausedAtMs = performance.now();
+        audio.pause();
+        emitEvent({ type: 'paused', atMs: getGameTimeMs(), combo });
+    };
+
+    const resume = (): void => {
+        if (!gameStarted || !gamePaused || gameEnded) {
+            return;
+        }
+        void start();
+    };
+
+    const loadChart = (chart: ChartData): void => {
+        currentChart = chart;
+        audio.setSource(options.audioUrl ?? chart.meta.audioUrl, audio.isMuted());
+        updateMetaLabel();
+        resetCounters();
+        gameStarted = false;
+        gamePaused = false;
+        startOverlay.visible = true;
+        rebuildNotes();
+        emitEvent({ type: 'chart_loaded', atMs: 0, combo });
+    };
+
+    const updateConfig = (next: Partial<GameConfig>): void => {
+        const merged = mergeConfig(currentConfig, next);
+        Object.assign(currentConfig, merged);
+        drawTrack();
+        emitEvent({ type: 'config_updated', atMs: getGameTimeMs(), combo });
+    };
+
+    const getState = (): GameState => ({
+        started: gameStarted,
+        paused: gamePaused,
+        ended: gameEnded,
+        combo,
+        maxCombo,
+        score,
+        currentTimeMs: getGameTimeMs(),
+        chartId: currentChart.meta.id,
+    });
+
     const onStartOverlayTap = (): void => {
-        void startGame();
+        void start();
     };
 
     const onMusicTap = (): void => {
         audio.toggleMute();
         updateMusicButtonLabel();
-        if (!audio.isMuted() && gameStarted && !audio.isPlaying()) {
-            void audio.start();
-        }
     };
 
-    startOverlay.on('pointertap', onStartOverlayTap);
-    musicButton.on('pointertap', onMusicTap);
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('resize', onResize);
-    app.ticker.add(onTick);
-
-    updateMusicButtonLabel();
-    comboLabel.alpha = 0;
-    updateLayout();
-
-    let cleaned = false;
-    const cleanup = (): void => {
+    const destroy = (): void => {
         if (cleaned) {
             return;
         }
@@ -823,9 +980,7 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
             window.clearTimeout(comboBounceTimer);
         }
 
-        for (const note of notes) {
-            note.destroy();
-        }
+        clearNotes();
 
         textures.tap.destroy(true);
         textures.hold.destroy(true);
@@ -833,13 +988,29 @@ export function createGame(container: HTMLDivElement): PIXI.Application {
         textures.laneFlashGradient.destroy(true);
 
         audio.destroy();
+        app.destroy(true);
     };
 
-    const baseDestroy = app.destroy.bind(app);
-    app.destroy = ((removeView?: boolean, stageOptions?: PIXI.IDestroyOptions | boolean): void => {
-        cleanup();
-        baseDestroy(removeView, stageOptions);
-    }) as PIXI.Application['destroy'];
+    startOverlay.on('pointertap', onStartOverlayTap);
+    musicButton.on('pointertap', onMusicTap);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('resize', onResize);
+    app.ticker.add(onTick);
 
-    return app;
+    updateMetaLabel();
+    updateMusicButtonLabel();
+    resetCounters();
+    rebuildNotes();
+    updateLayout();
+
+    return {
+        start,
+        pause,
+        resume,
+        loadChart,
+        updateConfig,
+        getState,
+        destroy,
+    };
 }

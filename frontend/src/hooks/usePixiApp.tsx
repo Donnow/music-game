@@ -1,8 +1,11 @@
-import * as PIXI from 'pixi.js';
 import type React from 'react';
 import { useEffect, useRef } from 'react';
 
-export function usePixiApp<T extends PIXI.Application>(
+interface DestroyableRuntime {
+    destroy: () => void;
+}
+
+export function usePixiApp<T extends DestroyableRuntime>(
     createApp: (container: HTMLDivElement) => T,
     deps: React.DependencyList = []
 ) {
@@ -16,9 +19,7 @@ export function usePixiApp<T extends PIXI.Application>(
 
         return () => {
             if (appRef.current) {
-                // const app = 'app' in appRef.current ? appRef.current.app : appRef.current;
-                const app = appRef.current;
-                app.destroy(true);
+                appRef.current.destroy();
                 appRef.current = null;
             }
         };
