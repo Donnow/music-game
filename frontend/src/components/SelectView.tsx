@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type React from 'react';
 import { DEMO_CHART, type ChartData } from '../game';
 
@@ -45,8 +45,10 @@ function formatMsToClock(ms: number): string {
 
 export default function SelectView(): React.JSX.Element {
     const navigate = useNavigate();
+    const location = useLocation();
+    const userState = (location.state as { user?: { username?: string } } | null) ?? null;
+    const username = userState?.user?.username?.trim() || 'Guest';
     const [selectedChartId, setSelectedChartId] = useState<string>(chart_library[0]?.meta.id ?? '');
-    console.log('selectedChartedId:', selectedChartId);
     const selectedChart = useMemo(
         () => chart_library.find((chart) => chart.meta.id === selectedChartId) ?? chart_library[0],
         [selectedChartId],
@@ -59,8 +61,27 @@ export default function SelectView(): React.JSX.Element {
             <div className="mx-auto flex h-full w-full max-w-7xl min-h-0 gap-6 rounded-3xl border border-white/10 bg-black/30 p-5 shadow-[0_20px_80px_rgba(0,0,0,0.45)] backdrop-blur-sm">
                 <section className="flex h-full w-[34%] min-h-0 flex-col rounded-2xl border border-white/10 bg-slate-900/55">
                     <header className="border-b border-white/10 px-5 py-4">
-                        <p className="text-xs tracking-[0.18em] text-sky-200/80">SONG LIST</p>
+                        <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs tracking-[0.18em] text-sky-200/80">SONG LIST</p>
+                            <div className="flex gap-1">
+                                <button
+                                    type="button"
+                                    className="rounded-lg border border-white/20 px-2 py-1 text-[11px] text-slate-200 transition hover:border-white/40"
+                                    onClick={() => navigate('/dashboard', { state: { user: { username } } })}
+                                >
+                                    全局统计
+                                </button>
+                                <button
+                                    type="button"
+                                    className="rounded-lg border border-white/20 px-2 py-1 text-[11px] text-slate-200 transition hover:border-white/40"
+                                    onClick={() => navigate('/profile', { state: { user: { username } } })}
+                                >
+                                    个人主页
+                                </button>
+                            </div>
+                        </div>
                         <h2 className="mt-1 text-xl font-semibold text-white">选择曲目</h2>
+                        <p className="mt-1 text-xs text-slate-300">当前用户: {username}</p>
                     </header>
                     <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide px-3 py-3">
                         <div className="flex flex-col gap-2">
