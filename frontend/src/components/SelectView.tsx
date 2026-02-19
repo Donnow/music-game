@@ -129,13 +129,22 @@ export default function SelectView(): React.JSX.Element {
                                 >
                                     随机选曲
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => navigate('/game', { state: { chart: selectedChart } })}
-                                    className="rounded-xl bg-cyan-300 px-7 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-200"
-                                >
-                                    开始游戏
-                                </button>
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate('/editor', { state: { chart: selectedChart } })}
+                                        className="rounded-xl border border-cyan-200/50 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:border-cyan-100"
+                                    >
+                                        编辑谱面
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate('/game', { state: { chart: selectedChart } })}
+                                        className="rounded-xl bg-cyan-300 px-7 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-200"
+                                    >
+                                        开始游戏
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
